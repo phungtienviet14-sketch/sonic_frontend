@@ -223,7 +223,7 @@ function renderSubjectOverview(subject, summary = {}) {
                 <div><strong>${today.correct_attempts ?? 0}</strong><span>câu đúng hôm nay</span></div>
             </div>
             <div class="subject-note">
-                <p>Đánh giá đầu vào: ${placement.status === 'completed' ? `đã xong, cấp độ ${formatLevel(placement.recommended_level)}` : 'đang chờ'}</p>
+                <p>Đánh giá đầu vào: ${placement.status === 'not_applicable' ? 'không cần — bé vào thẳng học từ vựng' : placement.status === 'completed' ? `đã xong, cấp độ ${formatLevel(placement.recommended_level)}` : 'đang chờ'}</p>
                 ${renderNeedsReview(subject, summary)}
             </div>
         </article>

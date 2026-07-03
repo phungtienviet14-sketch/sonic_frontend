@@ -302,6 +302,22 @@ function renderSubjectSummary(subject, data) {
 }
 
 function renderPlacementRow(label, placement = {}) {
+    // Môn không có đánh giá đầu vào (backend trả not_applicable, VD Tiếng Anh
+    // vào thẳng học từ vựng) -> ghi rõ thay vì treo "Đang chờ" vĩnh viễn.
+    if (placement?.status === 'not_applicable') {
+        return `
+        <div class="summary-row">
+            <div>
+                <strong>${escapeHtml(label)}</strong>
+                <p>Không cần đánh giá đầu vào — bé vào thẳng học từ vựng theo lộ trình</p>
+            </div>
+            <span class="status-chip muted-chip">
+                <i data-lucide="minus"></i>
+                <span>Không áp dụng</span>
+            </span>
+        </div>
+    `;
+    }
     const completed = placement?.status === 'completed';
     return `
         <div class="summary-row">
@@ -318,6 +334,9 @@ function renderPlacementRow(label, placement = {}) {
 }
 
 function renderPlacementBox(placement = {}) {
+    if (placement?.status === 'not_applicable') {
+        return '<div class="subject-note"><p>Tiếng Anh không cần đánh giá đầu vào — bé vào thẳng học từ vựng theo lộ trình.</p></div>';
+    }
     if (placement?.status !== 'completed') {
         return '<div class="subject-note"><p>Đánh giá đầu vào đang chờ hoàn tất.</p></div>';
     }
