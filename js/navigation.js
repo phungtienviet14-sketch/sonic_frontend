@@ -11,6 +11,7 @@ export const paths = {
     privacy: (childId) => `/children/${encodeURIComponent(childId)}/privacy`,
     editChild: (childId) => `/children/${encodeURIComponent(childId)}/edit`,
     connect: (childId) => `/children/${encodeURIComponent(childId)}/connect`,
+    testChat: (childId) => `/children/${encodeURIComponent(childId)}/test-chat`,
     account: () => '/account',
     guide: () => '/guide',
 };

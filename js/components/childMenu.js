@@ -52,6 +52,7 @@ export async function renderChildMenu(activeTab = 'overview') {
                     <button class="tab-button" id="openConfigBtn" data-path="${paths.config(state.currentChild.user_id)}" type="button"><i data-lucide="sliders-horizontal"></i><span>Cấu hình</span></button>
                     <button class="tab-button" id="openConnectBtn" data-path="${paths.connect(state.currentChild.user_id)}" type="button"><i data-lucide="qr-code"></i><span>Kết nối robot</span></button>
                     <button class="tab-button" id="openPrivacyBtn" data-path="${paths.privacy(state.currentChild.user_id)}" type="button"><i data-lucide="shield-check"></i><span>Quyền riêng tư</span></button>
+                    <button class="tab-button" id="openTestChatBtn" data-path="${paths.testChat(state.currentChild.user_id)}" type="button"><i data-lucide="message-circle"></i><span>Trò chuyện thử</span></button>
                 </nav>
                 ${overview.source === 'fallback_progress_report' ? renderFallbackNotice() : ''}
 
@@ -69,6 +70,7 @@ export async function renderChildMenu(activeTab = 'overview') {
         document.getElementById('openConfigBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
         document.getElementById('openConnectBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
         document.getElementById('openPrivacyBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
+        document.getElementById('openTestChatBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
         document.getElementById('editChildBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
         refreshIcons();
     } catch (error) {

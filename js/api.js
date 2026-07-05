@@ -1,4 +1,6 @@
-const API_BASE = (import.meta.env && import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL : 'http://localhost:8000') + '/api/parents';
+// Origin backend (không kèm /api/parents) — testChat.js dựng URL WebSocket từ đây.
+export const API_ORIGIN = (import.meta.env && import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL : 'http://localhost:8000');
+const API_BASE = API_ORIGIN + '/api/parents';
 const API_LOG_PREFIX = '[Sonic cho ba mẹ][API]';
 
 function sanitizeRequestBody(body) {

@@ -10,6 +10,7 @@ import { renderCurriculum } from './components/curriculum.js';
 import { renderMathRoadmap } from './components/mathRoadmap.js';
 import { renderPrivacy } from './components/privacy.js';
 import { renderConnect } from './components/connect.js';
+import { renderTestChat } from './components/testChat.js';
 import { renderAccount } from './components/account.js';
 import { renderGuide } from './components/guide.js';
 import { escapeHtml, refreshIcons } from './utils.js';
@@ -116,6 +117,13 @@ export async function routeCurrentPath() {
             return;
         }
 
+        if (route.type === 'test-chat') {
+            if (await selectChild(route.childId)) {
+                renderTestChat();
+            }
+            return;
+        }
+
         replacePath(paths.dashboard());
         await renderDashboard();
     } catch (error) {
@@ -178,6 +186,9 @@ function parseRoute(pathname) {
         }
         if (segments[2] === 'connect') {
             return { type: 'connect', childId };
+        }
+        if (segments[2] === 'test-chat') {
+            return { type: 'test-chat', childId };
         }
         return {
             type: 'child',
