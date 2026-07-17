@@ -9,6 +9,7 @@ import { renderReport } from './components/report.js';
 import { renderCurriculum } from './components/curriculum.js';
 import { renderMathRoadmap } from './components/mathRoadmap.js';
 import { renderPrivacy } from './components/privacy.js';
+import { renderLive } from './components/live.js';
 import { renderConnect } from './components/connect.js';
 import { renderTestChat } from './components/testChat.js';
 import { renderAccount } from './components/account.js';
@@ -103,6 +104,13 @@ export async function routeCurrentPath() {
             return;
         }
 
+        if (route.type === 'live') {
+            if (await selectChild(route.childId)) {
+                await renderLive();
+            }
+            return;
+        }
+
         if (route.type === 'edit-child') {
             if (await selectChild(route.childId)) {
                 renderEditChildForm();
@@ -180,6 +188,9 @@ function parseRoute(pathname) {
         }
         if (segments[2] === 'privacy') {
             return { type: 'privacy', childId };
+        }
+        if (segments[2] === 'live') {
+            return { type: 'live', childId };
         }
         if (segments[2] === 'edit') {
             return { type: 'edit-child', childId };

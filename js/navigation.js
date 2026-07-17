@@ -9,6 +9,7 @@ export const paths = {
     mathRoadmap: (childId) => `/children/${encodeURIComponent(childId)}/math-roadmap`,
     config: (childId, section = 'goals') => `/children/${encodeURIComponent(childId)}/config/${section}`,
     privacy: (childId) => `/children/${encodeURIComponent(childId)}/privacy`,
+    live: (childId) => `/children/${encodeURIComponent(childId)}/live`,
     editChild: (childId) => `/children/${encodeURIComponent(childId)}/edit`,
     connect: (childId) => `/children/${encodeURIComponent(childId)}/connect`,
     testChat: (childId) => `/children/${encodeURIComponent(childId)}/test-chat`,

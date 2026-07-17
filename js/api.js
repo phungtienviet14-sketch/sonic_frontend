@@ -192,6 +192,33 @@ export const api = {
         return this.request(`/children/${userId}/voiceprint`);
     },
 
+    // --- Gói Live (cao cấp, trả theo mức dùng) ---
+    // Ví ở cấp ba mẹ (dùng chung cho các con); bật/tắt ở cấp từng bé.
+    // Tiền: backend trả cả *_micros (số nguyên, để tính) lẫn *_vnd (để hiển thị).
+    // Web CHỈ hiển thị — mọi việc chặn đều do backend quyết, đừng tin phía này.
+    getLiveWallet() {
+        return this.request('/live/wallet');
+    },
+
+    getLiveUsage() {
+        return this.request('/live/usage');
+    },
+
+    getLiveTopups() {
+        return this.request('/live/topups');
+    },
+
+    getChildLiveAccess(userId) {
+        return this.request(`/children/${userId}/live`);
+    },
+
+    setChildLiveAccess(userId, { enabled, daily_cap_vnd = null }) {
+        return this.request(`/children/${userId}/live`, {
+            method: 'PUT',
+            body: JSON.stringify({ enabled, daily_cap_vnd }),
+        });
+    },
+
     getVoiceprintConsentText(userId) {
         return this.request(`/children/${userId}/voiceprint/consent-text`);
     },
