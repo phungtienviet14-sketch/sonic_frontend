@@ -150,6 +150,7 @@ export async function renderConfig(activeSection = 'goals') {
                                 </div>
                             </div>
                             ${toggle('camera_learning_enabled', 'Học qua máy ảnh khi bé yêu cầu', config.camera_learning_enabled !== false)}
+                            ${toggle('lesson_redirect_enabled', 'Hướng bé quay lại bài học khi bé nói lạc đề', config.lesson_redirect_enabled !== false)}
                             <div class="form-group">
                                 <label>Chủ đề bị chặn</label>
                                 <div class="tag-input-container" id="blockedTagsContainer">
@@ -311,6 +312,7 @@ async function saveConfig(event) {
         language_ratio: document.getElementById('language_ratio').value,
         topics_blocked: state.blockedTopicsTags,
         camera_learning_enabled: document.getElementById('camera_learning_enabled').checked,
+        lesson_redirect_enabled: document.getElementById('lesson_redirect_enabled').checked,
     };
 
     try {
@@ -338,11 +340,14 @@ function updatePreview() {
     const camera = document.getElementById('camera_learning_enabled')?.checked
         ? 'Máy ảnh chỉ được dùng khi bé chủ động yêu cầu.'
         : 'Robot sẽ bỏ qua các bài học qua máy ảnh.';
+    const redirect = document.getElementById('lesson_redirect_enabled')?.checked
+        ? 'Bé nói lạc đề giữa bài, robot sẽ nhẹ nhàng đưa bé quay lại bài học.'
+        : 'Bé nói lạc đề giữa bài, robot sẽ trò chuyện tự do theo ý bé.';
 
     preview.innerHTML = `
         <p>${escapeHtml(personality)}, ${escapeHtml(encouragement.toLowerCase())}, ${escapeHtml(language.toLowerCase())}.</p>
         <p>${escapeHtml(english)}. ${escapeHtml(math)}.</p>
-        <p>Mỗi ngày tối đa ${escapeHtml(minutes)} phút. ${escapeHtml(camera)}</p>
+        <p>Mỗi ngày tối đa ${escapeHtml(minutes)} phút. ${escapeHtml(camera)} ${escapeHtml(redirect)}</p>
     `;
 }
 

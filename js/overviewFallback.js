@@ -79,6 +79,7 @@ function buildTeachingConfigSummary(config = {}) {
         topics_blocked: ensureArray(config.topics_blocked),
         study_schedule: config.study_schedule || { days: [], time: '19:00' },
         camera_learning_enabled: config.camera_learning_enabled !== false,
+        lesson_redirect_enabled: config.lesson_redirect_enabled !== false,
     };
 }
 
