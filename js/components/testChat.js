@@ -37,6 +37,26 @@ export function renderTestChat() {
                     </div>
                 </div>
 
+                <div id="robotScreen" class="robot-screen" data-state="connecting" aria-hidden="true">
+                    <div class="robot-lcd">
+                        <svg class="robot-face" viewBox="0 0 220 200" xmlns="http://www.w3.org/2000/svg">
+                            <line class="robot-antenna-stem" x1="110" y1="30" x2="110" y2="9"/>
+                            <circle class="robot-antenna-light" cx="110" cy="8" r="6"/>
+                            <rect class="robot-head" x="34" y="32" width="152" height="140" rx="36"/>
+                            <g class="robot-eyes">
+                                <ellipse class="robot-eye" cx="86" cy="96" rx="14" ry="19"/>
+                                <ellipse class="robot-eye" cx="134" cy="96" rx="14" ry="19"/>
+                            </g>
+                            <rect class="robot-mouth" x="90" y="132" width="40" height="11" rx="6"/>
+                            <g class="robot-think">
+                                <circle class="dot d1" cx="150" cy="60" r="4.5"/>
+                                <circle class="dot d2" cx="165" cy="54" r="4.5"/>
+                                <circle class="dot d3" cx="180" cy="48" r="4.5"/>
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+
                 <div id="chatStatus" class="chat-status"><i data-lucide="loader"></i><span>Đang mở phiên robot ảo...</span></div>
                 <div id="chatLog" class="chat-log" aria-live="polite"></div>
 
@@ -97,10 +117,12 @@ function connectSocket(childId) {
         if (session.socket === socket) {
             setStatus('circle-off', 'Phiên đã đóng. Quay lại rồi mở lại trang để nối lại.');
             setControlsEnabled(false);
+            setRobotState('offline');
         }
     };
     socket.onerror = () => {
         setStatus('circle-off', 'Lỗi kết nối (backend chưa bật tính năng, hoặc mạng). Thử lại sau.');
+        setRobotState('offline');
     };
 }
 
@@ -110,9 +132,11 @@ function handleServerEvent(msg) {
             setStatus('mic', 'Sẵn sàng! Gõ lời của bé hoặc giữ nút micro để nói.');
             setControlsEnabled(true);
             wireControlsOnce();
+            setRobotState('idle');
             break;
         case 'speaking_start':
             setStatus('volume-2', 'Robot đang nói...');
+            setRobotState('speaking');
             break;
         case 'sentence': {
             const text = stripEnTags(msg.text || '');
@@ -122,6 +146,7 @@ function handleServerEvent(msg) {
         }
         case 'turn_end':
             setStatus('mic', 'Tới lượt bé — gõ hoặc giữ micro để nói.');
+            setRobotState('idle');
             break;
         case 'error':
             appendBubble('system', msg.message || 'Có lỗi xảy ra.');
@@ -130,6 +155,7 @@ function handleServerEvent(msg) {
         case 'closed':
             setStatus('circle-off', 'Backend đã đóng phiên (bé im lặng lâu hoặc robot chào tạm biệt).');
             setControlsEnabled(false);
+            setRobotState('offline');
             break;
         default:
             console.debug('[TestChat] server_json', msg);
@@ -154,6 +180,7 @@ function wireControlsOnce() {
         appendBubble('user', text);
         input.value = '';
         setStatus('loader', 'Robot đang nghĩ...');
+        setRobotState('thinking');
     };
     sendBtn.addEventListener('click', sendText);
     input.addEventListener('keydown', (event) => {
@@ -202,6 +229,7 @@ async function startRecording(talkBtn) {
     talkBtn.classList.add('recording');
     talkBtn.querySelector('span').textContent = 'Thả để gửi';
     setStatus('mic', 'Đang nghe bé nói...');
+    setRobotState('listening');
 }
 
 function stopRecording(talkBtn) {
@@ -222,6 +250,7 @@ async function sendRecordedAudio(chunks, mimeType) {
     const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
     if (blob.size < 1000) {
         setStatus('mic', 'Lượt nói quá ngắn — giữ nút lâu hơn chút nhé.');
+        setRobotState('idle');
         return;
     }
     if (!socketReady()) return;
@@ -238,6 +267,7 @@ async function sendRecordedAudio(chunks, mimeType) {
     session.socket.send(JSON.stringify({ type: 'audio', audio_base64: dataUrl }));
     appendBubble('user', '🎤 (lượt nói của bé)');
     setStatus('loader', 'Đang nhận dạng giọng nói...');
+    setRobotState('thinking');
 }
 
 // --------------------------------------------------------------------------
@@ -290,6 +320,13 @@ function setStatus(icon, text) {
     if (!el) return;
     el.innerHTML = `<i data-lucide="${icon}"></i><span>${escapeHtml(text)}</span>`;
     refreshIcons();
+}
+
+// Đổi biểu cảm "màn hình robot": chỉ đặt data-state, mọi biểu cảm/animation do CSS lo
+// (connecting | idle | listening | thinking | speaking | offline). Xem styles.css .robot-screen.
+function setRobotState(stateName) {
+    const el = document.getElementById('robotScreen');
+    if (el) el.dataset.state = stateName;
 }
 
 function appendBubble(kind, text) {

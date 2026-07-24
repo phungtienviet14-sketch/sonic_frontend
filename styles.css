@@ -2296,3 +2296,157 @@ select.lesson-input {
     0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
     50% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
 }
+
+/* ------------------------------------------------------------------ */
+/* Màn hình robot (Trò chuyện thử) — mặt CSS/SVG đổi biểu cảm theo      */
+/* data-state (connecting|idle|listening|thinking|speaking|offline).   */
+/* Trang trí (aria-hidden) — trạng thái cho screen reader ở #chatStatus.*/
+/* ------------------------------------------------------------------ */
+.robot-screen {
+    /* Palette cục bộ của "màn LCD" — không đụng biến toàn cục :root. */
+    --screen-bg: #0e1b2a;
+    --screen-panel: #16304a;
+    --screen-face: #6ee7d6;
+    --screen-dim: #33506b;
+    --screen-light: var(--green);
+    display: flex;
+    justify-content: center;
+    margin: 10px auto 4px;
+    width: 100%;
+    max-width: 240px;
+}
+
+.robot-lcd {
+    width: 100%;
+    aspect-ratio: 11 / 10;
+    padding: 12px;
+    background: radial-gradient(circle at 50% 36%, var(--screen-panel), var(--screen-bg) 78%);
+    border: 3px solid var(--border-strong);
+    border-radius: 24px;
+    box-shadow: var(--shadow), inset 0 0 24px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.4s ease, filter 0.4s ease;
+}
+
+.robot-face {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.robot-head {
+    fill: none;
+    stroke: var(--screen-dim);
+    stroke-width: 3;
+}
+
+.robot-eye {
+    fill: var(--screen-face);
+    transform-box: fill-box;
+    transform-origin: center;
+    filter: drop-shadow(0 0 6px rgba(110, 231, 214, 0.55));
+    transition: transform 0.25s ease, fill 0.3s ease;
+}
+
+.robot-mouth {
+    fill: var(--screen-face);
+    transform-box: fill-box;
+    transform-origin: center;
+    filter: drop-shadow(0 0 5px rgba(110, 231, 214, 0.45));
+    transition: transform 0.25s ease;
+}
+
+.robot-antenna-stem {
+    stroke: var(--screen-dim);
+    stroke-width: 3;
+}
+
+.robot-antenna-light {
+    fill: var(--screen-light);
+    color: var(--screen-light);
+    filter: drop-shadow(0 0 5px currentColor);
+    transition: fill 0.3s ease;
+}
+
+.robot-think {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.robot-think .dot {
+    fill: var(--amber);
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+/* ---- Biến thể theo trạng thái ---- */
+/* idle + speaking: chớp mắt định kỳ */
+.robot-screen[data-state="idle"] .robot-eye,
+.robot-screen[data-state="speaking"] .robot-eye {
+    animation: robot-blink 4.5s ease-in-out infinite;
+}
+.robot-screen[data-state="idle"] .robot-antenna-light { fill: var(--green); color: var(--green); }
+
+/* listening: mắt to chú ý, đèn teal thở */
+.robot-screen[data-state="listening"] .robot-eye { transform: scale(1.14); }
+.robot-screen[data-state="listening"] .robot-antenna-light {
+    fill: var(--teal); color: var(--teal);
+    animation: robot-pulse 1.1s ease-in-out infinite;
+}
+
+/* thinking: mắt liếc lên + hiện 3 chấm nảy, đèn amber thở nhanh */
+.robot-screen[data-state="thinking"] .robot-eye { transform: translateY(-4px) scaleY(0.82); }
+.robot-screen[data-state="thinking"] .robot-mouth { transform: scaleX(0.55); }
+.robot-screen[data-state="thinking"] .robot-antenna-light {
+    fill: var(--amber); color: var(--amber);
+    animation: robot-pulse 0.7s ease-in-out infinite;
+}
+.robot-screen[data-state="thinking"] .robot-think { opacity: 1; }
+.robot-screen[data-state="thinking"] .robot-think .d1 { animation: robot-dot 0.9s ease-in-out infinite; }
+.robot-screen[data-state="thinking"] .robot-think .d2 { animation: robot-dot 0.9s ease-in-out 0.15s infinite; }
+.robot-screen[data-state="thinking"] .robot-think .d3 { animation: robot-dot 0.9s ease-in-out 0.3s infinite; }
+
+/* speaking: miệng mấp máy, đèn coral */
+.robot-screen[data-state="speaking"] .robot-mouth { animation: robot-talk 0.34s ease-in-out infinite; }
+.robot-screen[data-state="speaking"] .robot-antenna-light { fill: var(--coral); color: var(--coral); }
+
+/* connecting: lim dim, đèn amber thở chậm */
+.robot-screen[data-state="connecting"] .robot-eye { transform: scaleY(0.5); }
+.robot-screen[data-state="connecting"] .robot-mouth { transform: scaleY(0.4); }
+.robot-screen[data-state="connecting"] .robot-lcd { filter: brightness(0.85); }
+.robot-screen[data-state="connecting"] .robot-antenna-light {
+    fill: var(--amber); color: var(--amber);
+    animation: robot-pulse 1.4s ease-in-out infinite;
+}
+
+/* offline: mắt nhắm thành gạch, màn mờ xám */
+.robot-screen[data-state="offline"] .robot-eye { transform: scaleY(0.1); fill: var(--screen-dim); }
+.robot-screen[data-state="offline"] .robot-mouth { transform: scaleY(0.35); fill: var(--screen-dim); }
+.robot-screen[data-state="offline"] .robot-antenna-light { fill: var(--muted); color: var(--muted); }
+.robot-screen[data-state="offline"] .robot-lcd { opacity: 0.55; filter: grayscale(0.6); }
+
+@keyframes robot-blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.1); }
+}
+@keyframes robot-talk {
+    0%, 100% { transform: scaleY(0.5); }
+    50% { transform: scaleY(2.2); }
+}
+@keyframes robot-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.25; }
+}
+@keyframes robot-dot {
+    0%, 100% { transform: translateY(0); opacity: 0.5; }
+    50% { transform: translateY(-5px); opacity: 1; }
+}
+
+/* Tôn trọng giảm chuyển động: tắt animation, biểu cảm tĩnh vẫn khác nhau theo state */
+@media (prefers-reduced-motion: reduce) {
+    .robot-eye,
+    .robot-mouth,
+    .robot-antenna-light,
+    .robot-think .dot {
+        animation: none !important;
+    }
+}
