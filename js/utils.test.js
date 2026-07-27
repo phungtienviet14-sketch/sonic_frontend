@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { escapeHtml, pronBand, masteryBand, wordStrengthBand } from './utils.js';
+import { escapeHtml, pronBand, masteryBand, wordStrengthBand, formatLevel, labelCode } from './utils.js';
+import { englishLevelOptions } from './components/config.js';
 
 // Test NỀN (Phase 0): chốt hành vi hiện tại của các hàm thuần KHÔNG đổi trong đợt sửa.
 // Mục đích là chứng minh lưới an toàn chạy được, và bắt hồi quy khi các phase sau
@@ -63,5 +64,74 @@ describe('wordStrengthBand — mức thuộc của từ', () => {
         expect(wordStrengthBand(79).label).toBe('Đang nhớ');
         expect(wordStrengthBand(30).label).toBe('Đang nhớ');
         expect(wordStrengthBand(29).label).toBe('Mới học');
+    });
+});
+
+// ===========================================================================
+// RED Phase 4 — §5.5 nhãn cấp độ nói HAI kiểu ở hai màn.
+//
+// config.js:9-14 khai "nhãn thân thiện ĐỒNG BỘ với Lộ trình/Báo cáo" và dùng
+// Vỡ lòng / Cơ bản / Khá cho beginner|elementary|intermediate.
+// utils.js:79-90 formatLevel — hàm mà Dashboard, Báo cáo, Không gian học tập
+// đều gọi — lại trả Mới bắt đầu / Sơ cấp / Trung cấp.
+// Cùng một bé, cùng giá trị 'beginner': màn Cấu hình hiện "Vỡ lòng", màn
+// Dashboard hiện "Mới bắt đầu".
+//
+// Backend map beginner->pre_a1, elementary->a1, intermediate->a2
+// (normalize_learning_level) nên hai bộ này phải trùng nhãn.
+// ===========================================================================
+describe('formatLevel — một cấp độ chỉ được có MỘT tên', () => {
+    it('nhãn khớp đúng ô chọn ở màn Cấu hình', () => {
+        for (const option of englishLevelOptions) {
+            if (option.value === 'auto') continue;
+            expect(formatLevel(option.value)).toBe(option.label);
+        }
+    });
+
+    it('cấp CEFR và cấp cấu hình cùng nghĩa thì cùng nhãn (backend map 1-1)', () => {
+        expect(formatLevel('beginner')).toBe(formatLevel('pre_a1'));
+        expect(formatLevel('elementary')).toBe(formatLevel('a1'));
+        expect(formatLevel('intermediate')).toBe(formatLevel('a2'));
+    });
+
+    it('auto vẫn là "Tự động"', () => {
+        expect(formatLevel('auto')).toBe('Tự động');
+    });
+});
+
+// ===========================================================================
+// RED Phase 4 — §10 (phát sinh khi soi commit mới của backend).
+//
+// Commit 7fe5461 doi nhan 29.535 dong `story` -> `listening_short`. Tab Lich su
+// (report.js:485-489) in `activity_type` THO, khong qua labelCode, va labelCode
+// chi phu 1/10 gia tri backend sinh ra (picture_talk).
+// -> ba me se doc dung chu "listening_short" tren man hinh.
+// ===========================================================================
+describe('labelCode — phủ hết loại hoạt động backend sinh ra', () => {
+    // Nguồn: learning_foundation.py (10 giá trị activity_type).
+    const BACKEND_ACTIVITY_TYPES = [
+        'vocabulary_intro', 'meaning_quiz', 'story', 'listening_short', 'picture_talk',
+        'visual_counting', 'sentence_speaking', 'drill', 'challenge', 'placement',
+    ];
+
+    it('không để lọt mã kỹ thuật nào ra màn hình', () => {
+        for (const code of BACKEND_ACTIVITY_TYPES) {
+            expect(labelCode(code)).not.toBe(code);
+        }
+    });
+
+    it('nhãn tiếng Việt, không dấu gạch dưới', () => {
+        for (const code of BACKEND_ACTIVITY_TYPES) {
+            expect(labelCode(code)).not.toContain('_');
+        }
+    });
+
+    it('listening_short — nhãn mới sau commit 7fe5461 của backend', () => {
+        expect(labelCode('listening_short')).toBe('bài nghe ngắn');
+    });
+
+    it('mã lạ vẫn ra chữ đọc được, không nổ', () => {
+        expect(labelCode('mot_ma_la')).toBeTruthy();
+        expect(labelCode(null)).toBeTruthy();
     });
 });
