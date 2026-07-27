@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { navigateTo, paths } from '../navigation.js';
 import { state } from '../state.js';
 import { appElement } from './auth.js';
-import { escapeHtml, refreshIcons, pronBand } from '../utils.js';
+import { escapeHtml, refreshIcons, showToast, pronBand } from '../utils.js';
 
 // GĐ-Lesson — màn "Lộ trình bài học" cho phụ huynh: xem/sửa tập từ mỗi bài + 2 báo cáo.
 // docs/bai_hoc_tieng_anh_co_kiem_soat.md. Theo pattern full re-render của app.
@@ -24,6 +24,85 @@ function levelLabel(level) {
     return { pre_a1: 'Vỡ lòng', a1: 'Cơ bản', a2: 'Khá' }[level] || (level || '');
 }
 
+// Đúng 3 cấp backend nhận cho bài của bé (parent_api.py:841). Nhãn đồng bộ levelLabel.
+export const LESSON_LEVEL_OPTIONS = [
+    { value: 'pre_a1', label: 'Vỡ lòng' },
+    { value: 'a1', label: 'Cơ bản' },
+    { value: 'a2', label: 'Khá' },
+];
+
+// Trạng thái bài TRONG LỘ TRÌNH (child_lesson_roadmap.status) — khác `progress`
+// (suy từ số từ đã thuộc). Backend vẫn trả trường này (curriculum.py:95) nhưng màn
+// này chưa từng hiện, nên ba mẹ không biết bé đang học bài nào — trong khi tab
+// Lộ trình Toán thì có ("Bé đang ở đây", mathRoadmap.js:116).
+const LESSON_STATUS_VIEW = {
+    active: { label: 'Đang học', chip: 'warning', icon: 'play' },
+    done: { label: 'Đã xong', chip: 'ok', icon: 'circle-check' },
+    locked: { label: 'Chưa mở', chip: 'muted-chip', icon: 'lock' },
+};
+
+export function lessonStatusView(status) {
+    return LESSON_STATUS_VIEW[status] || { label: 'Chưa rõ', chip: 'muted-chip', icon: 'circle-help' };
+}
+
+/**
+ * Dựng 2 lệnh hoán đổi `position` để đẩy một bài lên/xuống (hàm THUẦN).
+ *
+ * Backend đặt `position` THẲNG và KHÔNG tự dồn lại các bài khác
+ * (curriculum.py:485-495) nên frontend phải tự hoán đổi bằng hai lệnh PUT.
+ * Hoán đổi theo GIÁ TRỊ position thật, không theo chỉ số mảng: lộ trình có thể
+ * mang position thưa (10, 25...) và gán theo chỉ số sẽ xáo tung thứ tự.
+ *
+ * Trả null khi không đẩy được (bài đầu/cuối, hoặc không tìm thấy) — để chỗ gọi
+ * khỏi bắn lệnh vô nghĩa lên server.
+ */
+export function planReorder(lessons, lessonId, direction) {
+    const ordered = [...(lessons || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    const index = ordered.findIndex(lesson => lesson.lesson_id === lessonId);
+    if (index < 0) return null;
+
+    const neighborIndex = direction === 'up' ? index - 1 : index + 1;
+    if (neighborIndex < 0 || neighborIndex >= ordered.length) return null;
+
+    const current = ordered[index];
+    const neighbor = ordered[neighborIndex];
+    return [
+        { lesson_id: current.lesson_id, position: neighbor.position ?? 0 },
+        { lesson_id: neighbor.lesson_id, position: current.position ?? 0 },
+    ];
+}
+
+/**
+ * Quyết định thêm bài bằng đường CLONE bài mẫu hay đường TỰ TẠO (hàm THUẦN).
+ *
+ * Ba mẹ chọn bài mẫu rồi không sửa gì -> dùng `assignLessonTemplate`: backend giữ
+ * nguyên `level` + `topic` gốc của bài mẫu (parent_api.py:833-836). Đường này có
+ * sẵn trong api.js nhưng trước đây không nơi nào gọi, nên mọi bài đều đi đường tự
+ * tạo và bị hardcode `level: 'pre_a1'` — bài mẫu cấp a2 cũng hiện thành "Vỡ lòng".
+ */
+export function decideLessonCreate({ template, templateWordIds, title, wordIds, level, topic }) {
+    const words = wordIds || [];
+    const templateWords = templateWordIds || [];
+    const sameWords = Boolean(template)
+        && words.length === templateWords.length
+        // So theo THỨ TỰ: tập từ của bài có thứ tự dạy, đảo chỗ là bài khác.
+        && words.every((id, i) => id === templateWords[i]);
+    const sameTitle = Boolean(template) && (title || '').trim() === (template.title || '').trim();
+
+    if (template && sameWords && sameTitle) {
+        return { mode: 'template', templateId: template.lesson_id };
+    }
+
+    const allowed = LESSON_LEVEL_OPTIONS.map(option => option.value);
+    return {
+        mode: 'custom',
+        title: (title || '').trim(),
+        level: allowed.includes(level) ? level : 'pre_a1',
+        topic: topic || template?.topic || null,
+        word_ids: words,
+    };
+}
+
 let _data = { lessons: [], templates: [], pron: { words: [] }, vocab: { words: [] } };
 let editorLessonId = null;   // bài đang mở trình sửa từ
 let editWords = [];          // [{word_id, word, meaning_vi}] — tập từ đang sửa
@@ -36,6 +115,24 @@ let builderTitle = '';
 let builderWords = [];       // [{word_id, word, meaning_vi}]
 let builderResults = [];
 let builderQuery = '';
+let builderLevel = 'pre_a1'; // cấp của bài TỰ TẠO (ba mẹ chọn, không ép cứng nữa)
+let builderTemplate = null;  // bài mẫu đang nạp — để biết còn "nguyên bản" không
+let builderTemplateWordIds = [];
+// §4.2 — backend cho lọc mà UI trước đây không dùng: /lessons/templates?level=
+// và /vocabulary?topic=&level=. Ngân hàng từ có 1.969 từ / 22 chủ đề / 3 cấp,
+// chỉ một ô tìm-theo-chữ là quá thô.
+let templateLevelFilter = '';
+let searchTopicFilter = '';
+let searchLevelFilter = '';
+
+// Chủ đề lấy từ chính danh sách bài mẫu backend trả về — dùng giá trị THẬT thay vì
+// đoán 22 chủ đề rồi gõ sai một cái là lọc ra rỗng.
+function topicOptions() {
+    const topics = [...new Set(_data.templates.map(t => t.topic).filter(Boolean))].sort();
+    return topics
+        .map(topic => `<option value="${escapeHtml(topic)}" ${searchTopicFilter === topic ? 'selected' : ''}>${escapeHtml(topic)}</option>`)
+        .join('');
+}
 
 function captureEditorInputs() {
     // Giữ giá trị đang gõ qua các lần re-render (editor + builder).
@@ -47,6 +144,12 @@ function captureEditorInputs() {
     if (builderTitleEl) builderTitle = builderTitleEl.value;
     const builderSearchEl = document.getElementById('builderSearch');
     if (builderSearchEl) builderQuery = builderSearchEl.value;
+    const builderLevelEl = document.getElementById('builderLevel');
+    if (builderLevelEl) builderLevel = builderLevelEl.value;
+    const topicEl = document.getElementById('searchTopic');
+    if (topicEl) searchTopicFilter = topicEl.value;
+    const levelEl = document.getElementById('searchLevel');
+    if (levelEl) searchLevelFilter = levelEl.value;
 }
 
 function resetBuilder() {
@@ -54,6 +157,9 @@ function resetBuilder() {
     builderWords = [];
     builderResults = [];
     builderQuery = '';
+    builderLevel = 'pre_a1';
+    builderTemplate = null;
+    builderTemplateWordIds = [];
 }
 
 export async function renderCurriculum() {
@@ -72,7 +178,7 @@ export async function renderCurriculum() {
         paint();
     } catch (error) {
         appElement.innerHTML = `
-            <main class="page-shell narrow">
+            <main class="page-shell narrow" id="curriculumRoot">
                 <div class="surface error-panel">
                     <h2>Không tải được lộ trình</h2>
                     <p>${escapeHtml(error.message || 'Đã có lỗi xảy ra.')}</p>
@@ -123,9 +229,14 @@ function paint() {
 }
 
 function renderAddLessonPanel() {
+    // Lọc bài mẫu theo cấp trước khi đổ vào ô chọn — trước đây toàn bộ bài mẫu dồn
+    // vào một <select> phẳng, không nhóm, không lọc.
+    const visibleTemplates = templateLevelFilter
+        ? _data.templates.filter(t => t.level === templateLevelFilter)
+        : _data.templates;
     const options = ['<option value="">— Chọn bài mẫu để nạp từ (tùy chọn) —</option>']
-        .concat(_data.templates.map(t =>
-            `<option value="${escapeHtml(t.lesson_id)}">${escapeHtml(t.title)} (${escapeHtml(t.level)})</option>`))
+        .concat(visibleTemplates.map(t =>
+            `<option value="${escapeHtml(t.lesson_id)}">${escapeHtml(t.title)} (${escapeHtml(levelLabel(t.level))})</option>`))
         .join('');
     const chips = builderWords
         .map(w => `<span class="word-chip">${escapeHtml(w.word)} <small>(${escapeHtml(w.meaning_vi || '')})</small> <button data-action="builder-remove-word" data-word="${escapeHtml(w.word_id)}" type="button" aria-label="Bỏ từ">×</button></span>`)
@@ -142,14 +253,36 @@ function renderAddLessonPanel() {
                        placeholder="vd: Động vật của con (để trống sẽ lấy tên bài mẫu)" />
             </label>
             <label class="lesson-field">
+                <span>Lọc bài mẫu theo cấp</span>
+                <select id="templateLevelFilter" class="lesson-input" aria-label="Lọc bài mẫu theo cấp">
+                    <option value="">Tất cả các cấp</option>
+                    ${LESSON_LEVEL_OPTIONS.map(o => `<option value="${o.value}" ${templateLevelFilter === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+                </select>
+            </label>
+            <label class="lesson-field">
                 <span>Nạp từ bài mẫu (tùy chọn)</span>
                 <select id="templateSelect" class="lesson-input" aria-label="Chọn bài mẫu">${options}</select>
+            </label>
+            <label class="lesson-field">
+                <span>Cấp của chủ đề</span>
+                <select id="builderLevel" class="lesson-input" aria-label="Cấp của chủ đề">
+                    ${LESSON_LEVEL_OPTIONS.map(o => `<option value="${o.value}" ${builderLevel === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+                </select>
+                <small class="muted">Giữ nguyên bài mẫu thì Sonic tự dùng cấp gốc của bài.</small>
             </label>
             <p class="eyebrow">Tập từ của chủ đề (${builderWords.length})</p>
             <div class="word-chips">${chips || '<span class="muted">Chưa có từ. Chọn bài mẫu hoặc tìm thêm từ bên dưới.</span>'}</div>
             <div class="lesson-search">
                 <input id="builderSearch" class="lesson-input" value="${escapeHtml(builderQuery)}"
                        placeholder="Tìm từ để thêm (vd: cat, màu, con chó)" />
+                <select id="searchTopic" class="lesson-input" aria-label="Lọc theo chủ đề">
+                    <option value="">Mọi chủ đề</option>
+                    ${topicOptions()}
+                </select>
+                <select id="searchLevel" class="lesson-input" aria-label="Lọc theo cấp">
+                    <option value="">Mọi cấp</option>
+                    ${LESSON_LEVEL_OPTIONS.map(o => `<option value="${o.value}" ${searchLevelFilter === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+                </select>
                 <button class="btn btn-outline btn-inline" data-action="builder-search" type="button"><i data-lucide="search"></i><span>Tìm</span></button>
             </div>
             ${results ? `<div class="word-chips">${results}</div>` : ''}
@@ -168,14 +301,18 @@ function renderLessonsPanel() {
         <section class="surface" style="margin-bottom:1rem;">
             <div class="section-head"><h2>Lộ trình (${_data.lessons.length} bài)</h2></div>
             <div class="lesson-list">
-                ${_data.lessons.map(renderLessonCard).join('')}
+                ${_data.lessons.map((lesson, index) => renderLessonCard(lesson, {
+                    isEditing: editorLessonId === lesson.lesson_id,
+                    index,
+                    total: _data.lessons.length,
+                })).join('')}
             </div>
         </section>`;
 }
 
-function renderLessonCard(lesson) {
-    const isEditing = editorLessonId === lesson.lesson_id;
+export function renderLessonCard(lesson, { isEditing = false, index = 0, total: lessonCount = 1 } = {}) {
     const prog = LESSON_PROGRESS[lesson.progress] || LESSON_PROGRESS.new;
+    const statusView = lessonStatusView(lesson.status);
     const chips = (lesson.words || [])
         .map(w => {
             const cls = WORD_STATE[w.state] || WORD_STATE.new;
@@ -187,13 +324,20 @@ function renderLessonCard(lesson) {
     const learned = lesson.learned || 0;
     const pct = total ? Math.round((learned * 100) / total) : 0;
     return `
-        <article class="lesson-card surface" data-lesson="${escapeHtml(lesson.lesson_id)}">
+        <article class="surface" data-lesson="${escapeHtml(lesson.lesson_id)}">
             <div class="section-head compact-head">
                 <div>
                     <strong>${escapeHtml(lesson.title || 'Bài học')}</strong>
-                    <p class="muted">${escapeHtml(levelLabel(lesson.level))} · <span class="lesson-badge ${prog.cls}">${prog.label}</span></p>
+                    <p class="muted">Bài ${index + 1} · ${escapeHtml(levelLabel(lesson.level))} · <span class="lesson-badge ${prog.cls}">${prog.label}</span></p>
                 </div>
-                <div style="display:flex;gap:.4rem;">
+                <span class="status-chip ${statusView.chip}">
+                    <i data-lucide="${statusView.icon}"></i><span>${statusView.label}</span>
+                </span>
+                <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+                    <button class="btn btn-outline btn-inline" data-action="move-up" data-lesson="${escapeHtml(lesson.lesson_id)}"
+                            type="button" aria-label="Đẩy bài lên trước" ${index === 0 ? 'disabled' : ''}><i data-lucide="arrow-up"></i></button>
+                    <button class="btn btn-outline btn-inline" data-action="move-down" data-lesson="${escapeHtml(lesson.lesson_id)}"
+                            type="button" aria-label="Đẩy bài xuống sau" ${index >= lessonCount - 1 ? 'disabled' : ''}><i data-lucide="arrow-down"></i></button>
                     <button class="btn btn-outline btn-inline" data-action="edit-lesson" data-lesson="${escapeHtml(lesson.lesson_id)}" type="button"><i data-lucide="pencil"></i><span>Sửa từ</span></button>
                     <button class="btn btn-outline btn-inline" data-action="remove-lesson" data-lesson="${escapeHtml(lesson.lesson_id)}" type="button"><i data-lucide="trash-2"></i><span>Xóa</span></button>
                 </div>
@@ -267,7 +411,12 @@ function renderVocabularyReport() {
 }
 
 function bindRoot() {
-    const root = document.getElementById('curriculumRoot') || appElement;
+    // CHỈ gắn vào gốc của chính màn này. Trước đây fallback về `appElement` — là div
+    // #app TỒN TẠI VĨNH VIỄN — nên sau một lần lộ trình lỗi, handler này còn sống trên
+    // mọi trang sau đó và cướp mất `[data-action]` của trang Live / Lộ trình Toán
+    // (cả hai đều dùng data-action="back"), gây điều hướng hai lần.
+    const root = document.getElementById('curriculumRoot');
+    if (!root) return;
     root.addEventListener('click', onClick);
 
     const editorSearch = document.getElementById('vocabSearch');
@@ -289,6 +438,11 @@ function bindRoot() {
             loadTemplateIntoBuilder(event.target.value);
         });
     }
+    document.getElementById('templateLevelFilter')?.addEventListener('change', (event) => {
+        captureEditorInputs();
+        templateLevelFilter = event.target.value;
+        paint();
+    });
 }
 
 async function onClick(event) {
@@ -332,13 +486,41 @@ async function onClick(event) {
         captureEditorInputs();
         const title = (builderTitle || '').trim();
         if (!title) {
-            window.alert('Nhập tên chủ đề (hoặc chọn bài mẫu để lấy tên).');
+            showToast('Nhập tên chủ đề (hoặc chọn bài mẫu để lấy tên).', 'error');
             return;
         }
         if (!builderWords.length && !window.confirm('Chủ đề chưa có từ nào. Vẫn tạo bài rỗng?')) return;
-        await guard(() => api.createChildLesson(childId, {
-            title, level: 'pre_a1', word_ids: builderWords.map(w => w.word_id),
-        }));
+
+        // Không sửa gì so với bài mẫu -> đi đường CLONE để backend giữ nguyên
+        // level + topic gốc; có sửa -> tạo bài riêng với cấp ba mẹ chọn.
+        // Trước đây luôn đi đường tự tạo và ép level='pre_a1', nên bài mẫu cấp a2
+        // cũng hiện thành "Vỡ lòng".
+        const plan = decideLessonCreate({
+            template: builderTemplate,
+            templateWordIds: builderTemplateWordIds,
+            title,
+            wordIds: builderWords.map(w => w.word_id),
+            level: builderLevel,
+        });
+        await guard(() => (plan.mode === 'template'
+            ? api.assignLessonTemplate(childId, plan.templateId)
+            : api.createChildLesson(childId, plan)));
+        await renderCurriculum();
+        return;
+    }
+
+    if (action === 'move-up' || action === 'move-down') {
+        captureEditorInputs();
+        const lessonId = target.getAttribute('data-lesson');
+        const steps = planReorder(_data.lessons, lessonId, action === 'move-up' ? 'up' : 'down');
+        if (!steps) return;
+        // TUẦN TỰ, không song song: backend đặt position thẳng, hai lệnh chạy cùng lúc
+        // có thể để lại hai bài cùng position và thứ tự thành bấp bênh.
+        await guard(async () => {
+            for (const step of steps) {
+                await api.updateChildLesson(childId, step.lesson_id, { position: step.position });
+            }
+        });
         await renderCurriculum();
         return;
     }
@@ -401,9 +583,11 @@ async function onClick(event) {
     }
 }
 
+// Truyền cả topic + level: backend đã hỗ trợ từ lâu (parent_api.py:813-821), UI chỉ
+// gửi mỗi `q` nên ba mẹ phải mò trong 1.969 từ bằng một ô tìm chữ.
 async function runSearch() {
     try {
-        searchResults = await api.searchVocabulary(searchQuery);
+        searchResults = await api.searchVocabulary(searchQuery, searchTopicFilter, searchLevelFilter);
     } catch {
         searchResults = [];
     }
@@ -412,7 +596,7 @@ async function runSearch() {
 
 async function runBuilderSearch() {
     try {
-        builderResults = await api.searchVocabulary(builderQuery);
+        builderResults = await api.searchVocabulary(builderQuery, searchTopicFilter, searchLevelFilter);
     } catch {
         builderResults = [];
     }
@@ -437,6 +621,13 @@ async function loadTemplateIntoBuilder(lessonId) {
         }
     }
     if (!builderTitle.trim() && tpl) builderTitle = tpl.title;
+    // Nhớ bài mẫu gốc + tập từ gốc để lúc tạo còn biết ba mẹ có sửa gì không:
+    // không sửa -> clone (giữ level+topic gốc), có sửa -> bài tự tạo.
+    builderTemplate = tpl || null;
+    builderTemplateWordIds = words.map(w => w.word_id);
+    if (tpl?.level && LESSON_LEVEL_OPTIONS.some(o => o.value === tpl.level)) {
+        builderLevel = tpl.level;
+    }
     paint();
 }
 
@@ -444,6 +635,8 @@ async function guard(fn) {
     try {
         await fn();
     } catch (error) {
-        window.alert(error.message || 'Thao tác thất bại.');
+        // showToast như phần còn lại của app. window.alert chặn cả luồng, không style
+        // được, không dịch được — và làm màn này nói một thứ tiếng UI khác mọi màn khác.
+        showToast(error.message || 'Thao tác thất bại.', 'error');
     }
 }
