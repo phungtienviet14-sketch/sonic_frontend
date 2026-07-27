@@ -77,11 +77,15 @@ export function escapeHtml(value) {
 
 // Cấp độ học -> nhãn thân thiện. Đồng bộ Cấu hình / Lộ trình / Báo cáo.
 export function formatLevel(level) {
+    // beginner/elementary/intermediate và pre_a1/a1/a2 là CÙNG MỘT cấp, chỉ khác
+    // tên gọi ở hai lớp (backend normalize_learning_level map 1-1) -> phải dùng
+    // CÙNG một nhãn. Trước đây hai bộ mang tên khác nhau nên cùng một bé, màn
+    // Cấu hình hiện "Vỡ lòng" còn Dashboard hiện "Mới bắt đầu".
     const labels = {
         auto: 'Tự động',
-        beginner: 'Mới bắt đầu',
-        elementary: 'Sơ cấp',
-        intermediate: 'Trung cấp',
+        beginner: 'Vỡ lòng',
+        elementary: 'Cơ bản',
+        intermediate: 'Khá',
         pre_a1: 'Vỡ lòng',
         a1: 'Cơ bản',
         a2: 'Khá',
@@ -118,6 +122,20 @@ export function labelCode(value) {
         borrow_error: 'sai mượn khi trừ',
         word_problem_comprehension: 'đọc hiểu đề toán',
         careless_error: 'trả lời vội',
+        // Loại hoạt động backend sinh ra (learning_foundation.py, 10 giá trị).
+        // Thiếu bộ này thì tab Lịch sử in thẳng mã kỹ thuật cho ba mẹ đọc — sau khi
+        // backend đổi nhãn `story` -> `listening_short` (commit 7fe5461) thì đó là
+        // đúng chữ "listening_short" hiện trên màn hình.
+        vocabulary_intro: 'dạy từ mới',
+        meaning_quiz: 'câu đố nghĩa',
+        story: 'kể chuyện',
+        listening_short: 'bài nghe ngắn',
+        visual_counting: 'đếm bằng hình',
+        sentence_speaking: 'nói câu',
+        drill: 'luyện tập',
+        challenge: 'thử thách',
+        placement: 'kiểm tra đầu vào',
+
         review_word: 'ôn từ cần nhớ',
         repair_misconception: 'sửa lỗi hay gặp',
         practice_skill: 'luyện kỹ năng',

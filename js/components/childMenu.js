@@ -59,6 +59,7 @@ export async function renderChildMenu(activeTab = 'overview') {
                 ${overview.source === 'fallback_progress_report' ? renderFallbackNotice() : ''}
 
                 ${renderOverviewPanel(overview)}
+                ${renderNextLessonPanel(overview)}
             </main>
         `;
 
@@ -167,6 +168,10 @@ function renderOverviewPanel(overview) {
     `;
 }
 
+// Panel "bài học tiếp theo". Viết đầy đủ từ lâu nhưng KHÔNG NƠI NÀO GỌI — ESLint
+// bắt được ngay khi dựng lint ở Phase 0 ('renderNextLessonPanel' is defined but
+// never used). Hệ quả: backend tính sẵn `next_recommendations`
+// (parent_crud.py:461) mà ba mẹ không bao giờ nhìn thấy.
 function renderNextLessonPanel(overview) {
     const recommendations = overview.next_recommendations || [];
     const sourceSignals = buildSourceSignals(overview);

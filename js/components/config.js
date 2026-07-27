@@ -6,7 +6,7 @@ import { buildSelect, escapeHtml, getCheckedValues, refreshBlockedTags, refreshI
 
 // Cấp độ Tiếng Anh: nhãn thân thiện ĐỒNG BỘ với Lộ trình/Báo cáo (Vỡ lòng/Cơ bản/Khá).
 // Value giữ beginner/elementary/intermediate vì backend map -> pre_a1/a1/a2 (normalize_learning_level).
-const englishLevelOptions = [
+export const englishLevelOptions = [
     { value: 'auto', label: 'Tự động (theo tuổi)' },
     { value: 'beginner', label: 'Vỡ lòng' },
     { value: 'elementary', label: 'Cơ bản' },

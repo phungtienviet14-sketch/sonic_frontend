@@ -9,10 +9,23 @@ const SUBJECTS = {
     math: { label: 'Toán', className: 'math' },
 };
 
+// Bốn tab của Báo cáo dùng CHUNG một bộ dữ liệu, chỉ khác cách bày. Trước đây mỗi
+// lần bấm tab là tải lại 6 request (getReport tự nó đã là 2) -> duyệt hết 4 tab tốn
+// 24 request cho cùng một nội dung. Giữ theo bé; đổi bé là bỏ.
+let reportCache = { childId: null, data: null };
+
+export function clearReportCache() {
+    reportCache = { childId: null, data: null };
+}
+
 export async function renderReport(activeTab = 'overview') {
     appElement.innerHTML = `<div class="loader"></div><p class="text-center">Đang tải báo cáo...</p>`;
     try {
         const uid = state.currentChild.user_id;
+        if (reportCache.childId === uid && reportCache.data) {
+            paintReport(activeTab, reportCache.data);
+            return;
+        }
         // Tải SONG SONG: tiến độ 2 môn + 2 báo cáo nghiệp vụ (phát âm / nhớ nghĩa) +
         // tiến độ lộ trình Anh + lộ trình Toán. Báo cáo phụ chỉ "tô thêm" — lỗi 1 nguồn
         // không làm hỏng cả màn (catch -> rỗng).
@@ -23,47 +36,18 @@ export async function renderReport(activeTab = 'overview') {
             api.getChildLessons(uid).catch(() => []),
             api.getMathRoadmap(uid).catch(() => []),
         ]);
-        const english = report.english || {};
-        const math = report.math || {};
-        const extra = {
-            pron: pron?.words || [],
-            vocab: vocab?.words || [],
-            lessons: lessons || [],
-            mathLevels: mathLevels || [],
+        const data = {
+            english: report.english || {},
+            math: report.math || {},
+            extra: {
+                pron: pron?.words || [],
+                vocab: vocab?.words || [],
+                lessons: lessons || [],
+                mathLevels: mathLevels || [],
+            },
         };
-
-        appElement.innerHTML = `
-            <main class="page-shell">
-                <header class="app-header simple">
-                    <div>
-                        <p class="eyebrow">${escapeHtml(state.currentChild.full_name)}</p>
-                        <h1>Báo cáo học tập</h1>
-                    </div>
-                    <button id="backMenuBtn" class="btn btn-outline btn-inline" data-path="${paths.child(state.currentChild.user_id)}" type="button">
-                        <i data-lucide="x"></i>
-                        <span>Đóng</span>
-                    </button>
-                </header>
-
-                <nav class="workspace-tabs report-tabs" aria-label="Báo cáo học tập">
-                    ${reportTabButton('overview', 'Tổng quan', activeTab, 'chart-column')}
-                    ${reportTabButton('english', 'Tiếng Anh', activeTab, 'languages')}
-                    ${reportTabButton('math', 'Toán', activeTab, 'calculator')}
-                    ${reportTabButton('history', 'Lịch sử', activeTab, 'history')}
-                </nav>
-
-                ${renderReportBody(activeTab, english, math, extra)}
-            </main>
-        `;
-
-        document.getElementById('backMenuBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
-        document.querySelectorAll('[data-report-tab]').forEach(button => {
-            button.addEventListener('click', () => navigateTo(button.getAttribute('data-path')));
-        });
-        refreshIcons();
-        if (activeTab === 'overview') {
-            renderLearningChart(english, math);
-        }
+        reportCache = { childId: uid, data };
+        paintReport(activeTab, data);
     } catch (error) {
         appElement.innerHTML = `
             <main class="page-shell narrow">
@@ -79,6 +63,41 @@ export async function renderReport(activeTab = 'overview') {
         `;
         document.getElementById('backMenuBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
         refreshIcons();
+    }
+}
+
+function paintReport(activeTab, { english, math, extra }) {
+    appElement.innerHTML = `
+        <main class="page-shell">
+            <header class="app-header simple">
+                <div>
+                    <p class="eyebrow">${escapeHtml(state.currentChild.full_name)}</p>
+                    <h1>Báo cáo học tập</h1>
+                </div>
+                <button id="backMenuBtn" class="btn btn-outline btn-inline" data-path="${paths.child(state.currentChild.user_id)}" type="button">
+                    <i data-lucide="x"></i>
+                    <span>Đóng</span>
+                </button>
+            </header>
+
+            <nav class="workspace-tabs report-tabs" aria-label="Báo cáo học tập">
+                ${reportTabButton('overview', 'Tổng quan', activeTab, 'chart-column')}
+                ${reportTabButton('english', 'Tiếng Anh', activeTab, 'languages')}
+                ${reportTabButton('math', 'Toán', activeTab, 'calculator')}
+                ${reportTabButton('history', 'Lịch sử', activeTab, 'history')}
+            </nav>
+
+            ${renderReportBody(activeTab, english, math, extra)}
+        </main>
+    `;
+
+    document.getElementById('backMenuBtn').addEventListener('click', (event) => navigateTo(event.currentTarget.getAttribute('data-path')));
+    document.querySelectorAll('[data-report-tab]').forEach(button => {
+        button.addEventListener('click', () => navigateTo(button.getAttribute('data-path')));
+    });
+    refreshIcons();
+    if (activeTab === 'overview') {
+        renderLearningChart(english, math);
     }
 }
 
@@ -254,10 +273,7 @@ function renderVocabularyReport(words = []) {
 }
 
 function renderHistoryTab(english, math) {
-    const rows = [
-        ...historyRows('english', english),
-        ...historyRows('math', math),
-    ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 24);
+    const rows = buildHistoryRows(english, math).slice(0, 24);
 
     return `
         <section class="surface history-panel">
@@ -273,8 +289,14 @@ function renderHistoryTab(english, math) {
                         <div>
                             <strong>${escapeHtml(row.title)}</strong>
                             <p>${escapeHtml(SUBJECTS[row.subject]?.label || row.subject)} · ${escapeHtml(row.detail || 'Hoạt động học')}</p>
+                            ${row.studentAnswer ? `<p class="muted compact">Bé trả lời: <strong>${escapeHtml(row.studentAnswer)}</strong>${
+                                row.correct === false && row.expectedAnswer
+                                    ? ` · đáp án đúng: <strong>${escapeHtml(row.expectedAnswer)}</strong>`
+                                    : ''
+                            }</p>` : ''}
                         </div>
                         <div class="history-score">
+                            ${row.score === null || row.score === undefined ? '' : `<strong>${escapeHtml(row.score)}</strong>`}
                             <small>${formatDate(row.date)}</small>
                         </div>
                     </div>
@@ -476,19 +498,41 @@ function renderLearningChart(english, math) {
 function historyRows(subject, data) {
     const attempts = (data?.recent_attempts || []).map(item => ({
         subject,
-        title: item.prompt_text || item.activity_type || 'Lượt làm',
+        title: item.prompt_text || labelCode(item.activity_type) || 'Lượt làm',
         detail: item.correct === true ? 'Đúng' : item.correct === false ? 'Cần ôn' : statusLabel(item.status || 'Lượt làm'),
         score: item.score,
         date: item.answered_at || item.created_at,
+        // Backend trả sẵn 3 trường này (parent_crud.py:355-357) mà màn này từng bỏ đi.
+        // "Con trả lời gì mà sai?" là câu ba mẹ hỏi nhiều nhất — dữ liệu có sẵn,
+        // chỉ thiếu chỗ hiển thị.
+        studentAnswer: item.student_answer ?? null,
+        expectedAnswer: item.expected_answer ?? null,
+        correct: item.correct ?? null,
+        activityLabel: labelCode(item.activity_type),
     }));
     const activities = (data?.recent_activities || []).map(item => ({
         subject,
-        title: item.topic || item.activity_type || 'Hoạt động',
-        detail: item.activity_type || item.level || 'Hoạt động học',
+        title: item.topic || labelCode(item.activity_type) || 'Hoạt động',
+        // labelCode chứ không phải mã thô: sau khi backend đổi nhãn
+        // `story` -> `listening_short` (commit 7fe5461), chỗ này in đúng chữ
+        // "listening_short" ra cho ba mẹ đọc.
+        detail: labelCode(item.activity_type) || formatLevel(item.level) || 'Hoạt động học',
         score: item.score,
         date: item.completed_at,
+        studentAnswer: null,
+        expectedAnswer: null,
+        correct: null,
+        activityLabel: labelCode(item.activity_type),
     }));
     return [...attempts, ...activities];
+}
+
+/** Gộp lịch sử hai môn, mới nhất lên trước (hàm THUẦN, để test được). */
+export function buildHistoryRows(english, math) {
+    return [
+        ...historyRows('english', english),
+        ...historyRows('math', math),
+    ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 }
 
 function tagRecommendations(subject, items = []) {
