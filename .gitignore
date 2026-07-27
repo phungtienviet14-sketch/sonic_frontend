@@ -20,6 +20,8 @@ node_modules/
 # Build output
 dist/
 dist-ssr/
+# Báo cáo độ phủ do `vitest run --coverage` sinh ra — output, không phải mã nguồn.
+coverage/
 
 # IDEs
 .idea/
