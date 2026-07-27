@@ -9,12 +9,13 @@ yarn-error.log*
 node_modules/
 
 # Environment variables
+# .env.example CỐ Ý không ignore: đó là file MẪU (chỉ tên biến, giá trị rỗng) — người
+# mới clone cần nó để biết phải đặt biến gì. Secret thật nằm ở .env / .env*.local.
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.example
 
 # Build output
 dist/
