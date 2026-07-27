@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, BACKEND_LIMITS } from '../api.js';
 import { navigateTo, paths } from '../navigation.js';
 import { state } from '../state.js';
 import { appElement } from './auth.js';
@@ -25,15 +25,64 @@ const languageRatioOptions = [
     { value: 'balanced', label: 'Song ngữ cân bằng' },
 ];
 
-// Giữ cấu hình đã nạp để khi LƯU vẫn round-trip các trường Toán do hệ thống kiểm soát
-// (đã ẩn khỏi UI) — không gửi null ghi đè dữ liệu hiện có của bé.
-let loadedConfig = {};
+// Tính cách robot. PHẢI phủ đủ 4 giá trị backend hiểu (prompt_builder.py:60-66),
+// trong đó `friendly` là DEFAULT của DB (docker/init.sql:46) và là giá trị mà mọi
+// bé mới mang theo (parent_crud.py:155 chỉ INSERT (user_id) trần).
+//
+// Trước đây danh sách này thiếu `friendly`: <select> không khớp option nào nên trình
+// duyệt tự chọn option đầu, và ba mẹ chỉnh một thứ khác rồi bấm Lưu là tính cách bị
+// ghi đè âm thầm. Đừng bỏ `friendly` ra khỏi đây.
+export const PERSONALITY_OPTIONS = [
+    { value: 'friendly', label: 'Thân thiện' },
+    { value: 'playful', label: 'Vui nhộn' },
+    { value: 'patient', label: 'Kiên nhẫn' },
+    { value: 'strict', label: 'Nghiêm túc' },
+];
+
+/**
+ * Dựng payload gửi PUT teaching-config từ giá trị form (hàm THUẦN, để test được).
+ *
+ * Cố ý KHÔNG gửi math_level / math_operations / math_difficulty / math_word_problems:
+ * lộ trình Toán do HỆ THỐNG kiểm soát (docs/lo_trinh_toan_co_kiem_soat.md) và
+ * parent_api.py:524 đã `exclude_unset=True` + lọc `v is not None` nên trường không
+ * gửi thì không bị đụng. Mã cũ gửi lại giá trị đọc lúc mở trang -> lost update:
+ * hệ thống đổi level giữa chừng là bị ghi đè ngược.
+ */
+export function buildTeachingConfigPayload(form) {
+    const limit = BACKEND_LIMITS.dailyLimitMinutes;
+    const rawMinutes = Number(form.dailyLimitMinutes);
+    const minutes = Number.isFinite(rawMinutes)
+        ? Math.min(Math.max(Math.round(rawMinutes), limit.min), limit.max)
+        : 30;
+
+    return {
+        personality: form.personality,
+        encouragement_level: form.encouragementLevel,
+        language_ratio: form.languageRatio,
+        daily_limit_minutes: minutes,
+        study_schedule: {
+            days: form.scheduleDays || [],
+            time: form.scheduleTime,
+        },
+
+        english_enabled: form.englishEnabled,
+        english_level: form.englishLevel,
+        english_custom_instructions: form.englishInstruction,
+
+        // Chỉ 2 nút Toán ba mẹ thật sự cầm; phần còn lại hệ thống giữ.
+        math_enabled: form.mathEnabled,
+        math_custom_instructions: form.mathInstruction,
+
+        topics_blocked: form.topicsBlocked || [],
+        camera_learning_enabled: form.cameraLearningEnabled,
+        lesson_redirect_enabled: form.lessonRedirectEnabled,
+    };
+}
 
 export async function renderConfig(activeSection = 'goals') {
     appElement.innerHTML = `<div class="loader"></div><p class="text-center">Đang tải cấu hình...</p>`;
     try {
         const config = await api.getTeachingConfig(state.currentChild.user_id);
-        loadedConfig = config || {};
         state.blockedTopicsTags = Array.isArray(config.topics_blocked) ? [...config.topics_blocked] : [];
 
         const studySchedule = config.study_schedule || { days: [], time: '19:00' };
@@ -74,11 +123,7 @@ export async function renderConfig(activeSection = 'goals') {
                             <div class="form-grid">
                                 <div class="form-group">
                                     <label for="personality">Tính cách robot</label>
-                                    <select id="personality">
-                                        <option value="playful" ${config.personality === 'playful' ? 'selected' : ''}>Vui nhộn</option>
-                                        <option value="patient" ${config.personality === 'patient' ? 'selected' : ''}>Kiên nhẫn</option>
-                                        <option value="strict" ${config.personality === 'strict' ? 'selected' : ''}>Nghiêm túc</option>
-                                    </select>
+                                    ${buildSelect('personality', PERSONALITY_OPTIONS, config.personality || 'friendly')}
                                 </div>
                                 <div class="form-group">
                                     <label for="encouragement_level">Mức khuyến khích</label>
@@ -90,7 +135,8 @@ export async function renderConfig(activeSection = 'goals') {
                                 </div>
                                 <div class="form-group">
                                     <label for="daily_limit">Số phút mỗi ngày</label>
-                                    <input type="number" id="daily_limit" value="${config.daily_limit_minutes || 30}" min="5" max="1000">
+                                    <input type="number" id="daily_limit" value="${config.daily_limit_minutes || 30}"
+                                           min="${BACKEND_LIMITS.dailyLimitMinutes.min}" max="${BACKEND_LIMITS.dailyLimitMinutes.max}">
                                 </div>
                             </div>
                         </div>
@@ -111,7 +157,7 @@ export async function renderConfig(activeSection = 'goals') {
                             </p>
                             <div class="form-group">
                                 <label for="en_instruction">Hướng dẫn riêng</label>
-                                <textarea id="en_instruction" rows="3">${escapeHtml(config.english_custom_instructions || '')}</textarea>
+                                <textarea id="en_instruction" rows="3" maxlength="${BACKEND_LIMITS.customInstructions.max}">${escapeHtml(config.english_custom_instructions || '')}</textarea>
                             </div>
                         </div>
 
@@ -125,7 +171,7 @@ export async function renderConfig(activeSection = 'goals') {
                             </p>
                             <div class="form-group">
                                 <label for="math_instruction">Hướng dẫn riêng</label>
-                                <textarea id="math_instruction" rows="3">${escapeHtml(config.math_custom_instructions || '')}</textarea>
+                                <textarea id="math_instruction" rows="3" maxlength="${BACKEND_LIMITS.customInstructions.max}">${escapeHtml(config.math_custom_instructions || '')}</textarea>
                             </div>
                         </div>
 
@@ -290,34 +336,30 @@ async function saveConfig(event) {
     button.disabled = true;
     refreshIcons();
 
-    const updatedConfig = {
+    // Đọc DOM ra một object phẳng rồi để hàm THUẦN dựng payload — tách vậy để
+    // buildTeachingConfigPayload test được mà không phải dựng cả màn.
+    const updatedConfig = buildTeachingConfigPayload({
         personality: document.getElementById('personality').value,
-        daily_limit_minutes: parseInt(document.getElementById('daily_limit').value, 10) || 30,
-        study_schedule: {
-            days: getCheckedValues('schedule_days'),
-            time: document.getElementById('schedule_time').value,
-        },
-        english_enabled: document.getElementById('en_enabled').checked,
-        english_level: document.getElementById('en_level').value,
-        english_custom_instructions: document.getElementById('en_instruction').value,
-        math_enabled: document.getElementById('math_enabled').checked,
-        // Cấp độ / độ khó / phép tính Toán do Lộ trình Toán (hệ thống) quyết định — đã ẩn
-        // khỏi UI. Round-trip giá trị cũ để KHÔNG ghi đè null lên dữ liệu hiện có của bé.
-        math_level: loadedConfig.math_level || 'auto',
-        math_operations: Array.isArray(loadedConfig.math_operations) ? loadedConfig.math_operations : [],
-        math_difficulty: loadedConfig.math_difficulty || 'medium',
-        math_word_problems: loadedConfig.math_word_problems !== false,
-        math_custom_instructions: document.getElementById('math_instruction').value,
-        encouragement_level: document.getElementById('encouragement_level').value,
-        language_ratio: document.getElementById('language_ratio').value,
-        topics_blocked: state.blockedTopicsTags,
-        camera_learning_enabled: document.getElementById('camera_learning_enabled').checked,
-        lesson_redirect_enabled: document.getElementById('lesson_redirect_enabled').checked,
-    };
+        encouragementLevel: document.getElementById('encouragement_level').value,
+        languageRatio: document.getElementById('language_ratio').value,
+        dailyLimitMinutes: parseInt(document.getElementById('daily_limit').value, 10),
+        scheduleDays: getCheckedValues('schedule_days'),
+        scheduleTime: document.getElementById('schedule_time').value,
+        englishEnabled: document.getElementById('en_enabled').checked,
+        englishLevel: document.getElementById('en_level').value,
+        englishInstruction: document.getElementById('en_instruction').value,
+        mathEnabled: document.getElementById('math_enabled').checked,
+        mathInstruction: document.getElementById('math_instruction').value,
+        topicsBlocked: state.blockedTopicsTags,
+        cameraLearningEnabled: document.getElementById('camera_learning_enabled').checked,
+        lessonRedirectEnabled: document.getElementById('lesson_redirect_enabled').checked,
+    });
 
     try {
         await api.updateTeachingConfig(state.currentChild.user_id, updatedConfig);
-        state.overviewCache[state.currentChild.user_id] = null;
+        // XOÁ key chứ không gán null: null giờ mang nghĩa "tải hỏng" (dashboard.js
+        // OVERVIEW_ERROR), gán null ở đây sẽ làm thẻ bé hiện trạng thái lỗi giả.
+        delete state.overviewCache[state.currentChild.user_id];
         showToast('Đã lưu cấu hình');
         navigateTo(paths.child(state.currentChild.user_id), { replace: true });
     } catch (error) {

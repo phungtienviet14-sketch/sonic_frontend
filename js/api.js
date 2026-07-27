@@ -3,6 +3,108 @@ export const API_ORIGIN = (import.meta.env && import.meta.env.VITE_API_URL ? imp
 const API_BASE = API_ORIGIN + '/api/parents';
 const API_LOG_PREFIX = '[Sonic cho ba mẹ][API]';
 
+// ============================================================================
+// Ràng buộc nhập liệu — SOI GƯƠNG sonic_backend, backend là chuẩn.
+// Gom một nguồn vì trước đây mỗi form tự đặt min/max rồi lệch nhau: form Thêm bé
+// chặn ở 15 tuổi trong khi form Sửa bé cho 18, ô số phút cho tới 1000 trong khi
+// backend chỉ nhận 600 -> ba mẹ ăn 422 một cách vô ích.
+// Đổi ở đây khi và chỉ khi app/api/parent_api.py đổi.
+// ============================================================================
+export const BACKEND_LIMITS = {
+    registerPassword: { min: 8, max: 128 },   // ParentRegister.password  parent_api.py:309
+    changePassword: { min: 6, max: 100 },     // ChangePassword.new_password  parent_api.py:350
+    dailyLimitMinutes: { min: 5, max: 600 },  // TeachingConfigUpdate  parent_api.py:369
+    childAge: { min: 1, max: 18 },            // ChildCreate/ChildUpdate.age  parent_api.py:339
+    customInstructions: { max: 1500 },        // english/math_custom_instructions  parent_api.py:360,367
+    fullName: { max: 100 },                   // full_name  parent_api.py:338
+    childNote: { max: 500 },                  // ChildUpdate.weak_points  parent_api.py:345
+};
+
+// Tên trường của backend -> nhãn ba mẹ đọc hiểu. Thiếu trường nào thì rơi về
+// nhánh "chung chung" bên dưới chứ không bao giờ để lộ tên cột ra màn hình.
+const FIELD_LABELS = {
+    email: 'Email',
+    password: 'Mật khẩu',
+    confirm_password: 'Xác nhận mật khẩu',
+    current_password: 'Mật khẩu hiện tại',
+    new_password: 'Mật khẩu mới',
+    full_name: 'Họ tên',
+    phone: 'Số điện thoại',
+    age: 'Tuổi của bé',
+    weak_points: 'Ghi chú cho robot',
+    daily_limit_minutes: 'Số phút mỗi ngày',
+    english_custom_instructions: 'Hướng dẫn riêng Tiếng Anh',
+    math_custom_instructions: 'Hướng dẫn riêng Toán',
+    english_level: 'Cấp độ Tiếng Anh',
+    math_level: 'Cấp độ Toán',
+    title: 'Tên chủ đề',
+    word_ids: 'Tập từ',
+    level: 'Cấp độ',
+    daily_cap_vnd: 'Trần chi tiêu mỗi ngày',
+    consent_version: 'Phiên bản cam kết',
+    audio_base64: 'Dữ liệu ghi âm',
+};
+
+// Pydantic v2 trả `type` + `ctx` có cấu trúc; dịch được thì dịch, không thì dùng
+// `msg` gốc. Cố ý KHÔNG cố dịch mọi mã — thà một câu tiếng Anh còn hơn một câu
+// tiếng Việt đoán sai.
+function describeValidationIssue(issue) {
+    const ctx = issue?.ctx || {};
+    switch (issue?.type) {
+        case 'missing':
+            return 'chưa nhập';
+        case 'string_too_short':
+            return `cần ít nhất ${ctx.min_length} ký tự`;
+        case 'string_too_long':
+            return `tối đa ${ctx.max_length} ký tự`;
+        case 'greater_than_equal':
+            return `phải từ ${ctx.ge} trở lên`;
+        case 'less_than_equal':
+            return `tối đa là ${ctx.le}`;
+        case 'value_error':
+        case 'string_pattern_mismatch':
+            return issue.msg || 'không hợp lệ';
+        default:
+            return issue?.msg || 'không hợp lệ';
+    }
+}
+
+/**
+ * Dựng câu lỗi ĐỌC ĐƯỢC từ payload lỗi của backend.
+ *
+ * Vì sao cần: sonic_backend không đăng ký exception_handler nào, nên lỗi 422 về
+ * đúng dạng mặc định của FastAPI — `detail` là MỘT MẢNG object. Chỗ cũ làm
+ * `new Error(data.detail || ...)` khiến mảng bị ép chuỗi thành "[object Object]"
+ * và ba mẹ nhận đúng dòng chữ đó. Cấm sửa backend trong đợt này nên frontend tự bóc.
+ */
+export function readApiError(data, fallback = 'Không gọi được máy chủ. Thử lại giúp mình nhé.') {
+    if (!data) return fallback;
+
+    const detail = data.detail;
+
+    if (typeof detail === 'string' && detail.trim()) return detail;
+
+    if (Array.isArray(detail) && detail.length) {
+        const lines = detail.map((issue) => {
+            // loc = ["body", "<field>"] hoặc ["body", "<field>", <index>]; lấy phần tử
+            // cuối cùng là chuỗi làm tên trường.
+            const loc = Array.isArray(issue?.loc) ? issue.loc : [];
+            const fieldKey = [...loc].reverse().find((part) => typeof part === 'string' && part !== 'body');
+            const label = FIELD_LABELS[fieldKey];
+            const reason = describeValidationIssue(issue);
+            if (label) return `${label}: ${reason}`;
+            // Không biết trường -> vẫn phải ra câu đọc được, không lộ tên cột.
+            return `Dữ liệu gửi lên chưa hợp lệ (${reason})`;
+        });
+        return [...new Set(lines)].join('. ');
+    }
+
+    if (typeof data.error === 'string' && data.error.trim()) return data.error;
+    if (typeof data.message === 'string' && data.message.trim()) return data.message;
+
+    return fallback;
+}
+
 function sanitizeRequestBody(body) {
     if (!body) return null;
     try {
@@ -63,7 +165,7 @@ export const api = {
             const data = await response.json();
 
             if (!response.ok) {
-                const requestError = new Error(data.detail || data.error || response.statusText);
+                const requestError = new Error(readApiError(data, response.statusText));
                 requestError.status = response.status;
                 requestError.endpoint = endpoint;
                 requestError.response = data;

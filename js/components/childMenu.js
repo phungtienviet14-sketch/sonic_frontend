@@ -2,6 +2,7 @@ import { navigateTo, paths } from '../navigation.js';
 import { state } from '../state.js';
 import { appElement } from './auth.js';
 import { loadChildOverview } from '../overviewFallback.js';
+import { childCardState } from './dashboard.js';
 import { escapeHtml, refreshIcons, formatLevel, labelCode } from '../utils.js';
 
 const SUBJECT_LABELS = {
@@ -95,7 +96,11 @@ export async function renderChildMenu(activeTab = 'overview') {
 
 async function loadOverview() {
     const childId = state.currentChild.user_id;
-    if (state.overviewCache[childId]) return state.overviewCache[childId];
+    // Chỉ dùng lại cache khi đó là overview THẬT. Sentinel OVERVIEW_ERROR (dashboard.js)
+    // là truthy — nếu trả thẳng nó ra thì cả màn vẽ số 0 y như bug §2.4 vừa sửa.
+    if (childCardState(state.overviewCache, childId) === 'ready') {
+        return state.overviewCache[childId];
+    }
     const overview = await loadChildOverview(state.currentChild);
     state.overviewCache[childId] = overview;
     return overview;

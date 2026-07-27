@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, BACKEND_LIMITS } from '../api.js';
 import { navigateTo, paths } from '../navigation.js';
 
 export const appElement = document.getElementById('app');
@@ -319,11 +319,15 @@ export function renderLogin(mode = 'login') {
                 <input type="email" id="email" placeholder="Email" required value="${isRegister ? '' : 'bome1@gmail.com'}">
             </div>
             <div class="form-group">
-                <input type="password" id="password" placeholder="Mật khẩu" required value="${isRegister ? '' : '123456'}">
+                <input type="password" id="password" placeholder="Mật khẩu" required
+                       ${isRegister ? `minlength="${BACKEND_LIMITS.registerPassword.min}"` : ''}
+                       value="${isRegister ? '' : '123456'}">
+                ${isRegister ? `<small class="muted">Tối thiểu ${BACKEND_LIMITS.registerPassword.min} ký tự.</small>` : ''}
             </div>
             ${isRegister ? `
                 <div class="form-group">
-                    <input type="password" id="confirmPassword" placeholder="Nhập lại mật khẩu" required>
+                    <input type="password" id="confirmPassword" placeholder="Nhập lại mật khẩu" required
+                           minlength="${BACKEND_LIMITS.registerPassword.min}">
                 </div>
                 <div class="form-group">
                     <input type="text" id="phone" placeholder="Số điện thoại, không bắt buộc">

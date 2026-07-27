@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, BACKEND_LIMITS } from '../api.js';
 import { navigateTo, paths } from '../navigation.js';
 import { state } from '../state.js';
 import { appElement } from './auth.js';
@@ -9,6 +9,24 @@ const SUBJECT_LABELS = {
     english: 'Tiếng Anh',
     math: 'Toán',
 };
+
+// Sentinel "tải tổng quan HỎNG". Cần một giá trị riêng vì trước đây lỗi được ghi
+// thành `null` rồi thẻ bé lại đoán trạng thái bằng `user_id in cache` — key đã tồn
+// tại nên coi như tải xong và vẽ ra "0 phút / 0 lượt / Ổn định". Ba mẹ nhìn thấy
+// "bé ổn" đúng lúc backend đang hỏng. Thà nói "chưa lấy được số liệu" còn hơn.
+export const OVERVIEW_ERROR = Symbol('overview-error');
+
+/**
+ * Ba trạng thái của một thẻ bé trên bảng điều khiển (hàm THUẦN, test được).
+ * 'loading' = chưa có gì trong cache · 'error' = tải hỏng · 'ready' = có dữ liệu.
+ */
+export function childCardState(cache, userId) {
+    if (!cache || !(userId in cache)) return 'loading';
+    const value = cache[userId];
+    if (value === undefined) return 'loading';
+    if (value === OVERVIEW_ERROR || value === null) return 'error';
+    return 'ready';
+}
 
 export async function renderDashboard() {
     appElement.innerHTML = `<div class="loader"></div><p class="text-center">Đang tải danh sách bé...</p>`;
@@ -46,7 +64,8 @@ async function fillChildCard(child) {
         state.overviewCache[child.user_id] = overview;
     } catch (error) {
         console.warn('[Sonic cho ba mẹ] Không tải được tổng quan của bé', child.user_id, error);
-        state.overviewCache[child.user_id] = null;
+        // Sentinel LỖI, không phải null: null từng bị đọc nhầm thành "đã tải xong".
+        state.overviewCache[child.user_id] = OVERVIEW_ERROR;
     }
     const slot = document.querySelector(`[data-child-card="${cssEscape(child.user_id)}"]`);
     if (slot) {
@@ -220,7 +239,8 @@ export function renderAddChildForm() {
                 </div>
                 <div class="form-group">
                     <label for="childAge">Tuổi</label>
-                    <input type="number" id="childAge" placeholder="5" min="1" max="15" required>
+                    <input type="number" id="childAge" placeholder="5"
+                           min="${BACKEND_LIMITS.childAge.min}" max="${BACKEND_LIMITS.childAge.max}" required>
                 </div>
                 <div id="addChildError" class="hidden form-message danger"></div>
                 <div id="addChildSuccess" class="hidden form-message success"></div>
@@ -288,7 +308,8 @@ export function renderEditChildForm() {
                 </div>
                 <div class="form-group">
                     <label for="childAge">Tuổi</label>
-                    <input type="number" id="childAge" value="${escapeHtml(child.age ?? '')}" placeholder="5" min="1" max="18" required>
+                    <input type="number" id="childAge" value="${escapeHtml(child.age ?? '')}" placeholder="5"
+                           min="${BACKEND_LIMITS.childAge.min}" max="${BACKEND_LIMITS.childAge.max}" required>
                 </div>
                 <div class="form-group">
                     <label for="childNote">Ghi chú cho robot về bé <span class="muted">(tùy chọn)</span></label>
@@ -340,7 +361,8 @@ export function renderEditChildForm() {
             child.full_name = fullName;
             child.age = age;
             child.weak_points = weakPoints;
-            state.overviewCache[child.user_id] = null;
+            // XOÁ key chứ không gán null: từ khi có OVERVIEW_ERROR, null nghĩa là LỖI.
+            delete state.overviewCache[child.user_id];
             successDiv.innerText = `Đã cập nhật hồ sơ bé ${fullName}.`;
             successDiv.classList.remove('hidden');
             setTimeout(() => navigateTo(paths.child(child.user_id), { replace: true }), 700);
@@ -380,8 +402,31 @@ function renderChildCard(child) {
     const cardId = escapeHtml(child.user_id);
     const cardPath = paths.child(child.user_id, 'overview');
 
+    const cardState = childCardState(state.overviewCache, child.user_id);
+
+    // Tải hỏng -> NÓI THẲNG là chưa lấy được số liệu. Tuyệt đối không vẽ số 0 kèm
+    // chip "Ổn định": đó là nói dối ba mẹ đúng lúc họ cần biết sự thật nhất.
+    if (cardState === 'error') {
+        return `
+            <article class="surface child-card is-error" data-child-card="${cardId}" data-id="${cardId}" data-path="${cardPath}">
+                <div class="child-card-head">
+                    <div class="avatar">${initials}</div>
+                    <div class="child-title">
+                        <h2>${escapeHtml(child.full_name)}</h2>
+                        <div class="meta-row"><span>${escapeHtml(child.age)} tuổi</span></div>
+                    </div>
+                    <span class="status-chip warning"><i data-lucide="cloud-off"></i><span>Chưa lấy được</span></span>
+                </div>
+                <div class="card-loading-body">
+                    <p class="muted compact">Chưa lấy được số liệu học tập của bé. Đây là lỗi kết nối tới máy chủ,
+                    <strong>không phải</strong> bé chưa học. Thử tải lại trang sau giây lát.</p>
+                </div>
+            </article>
+        `;
+    }
+
     // Chưa nạp overview (đang tải) -> card skeleton, vẫn bấm vào được.
-    if (!(child.user_id in state.overviewCache)) {
+    if (cardState === 'loading') {
         return `
             <article class="surface child-card loading" data-child-card="${cardId}" data-id="${cardId}" data-path="${cardPath}">
                 <div class="child-card-head">
