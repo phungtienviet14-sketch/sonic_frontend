@@ -1,0 +1,38 @@
+version: 2
+
+# Repo này PUBLIC, nên lỗ hổng trong thư viện npm là thứ ai cũng tra được từ
+# package-lock.json. Dependabot mở PR vá — PR đó đi qua đúng cổng `ci` như người,
+# và KHÔNG tự merge.
+#
+# Nhịp `monthly` là cố ý: `weekly` sẽ đẻ PR nhanh hơn tốc độ xử lý.
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      # Toàn bộ devDependencies (vite, vitest, eslint...) gộp MỘT PR: chúng chỉ chạy
+      # lúc build/test, hỏng thì CI đỏ ngay chứ không ra tới người dùng.
+      dev-tooling:
+        dependency-type: development
+      # Thư viện chạy thật: patch + minor gộp một PR; MAJOR để riêng vì đó mới là chỗ
+      # gãy thật, cần đọc changelog chứ không bấm merge.
+      prod-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      # Giữ pin SHA trong ci.yml khỏi đóng băng vĩnh viễn.
+      actions:
+        patterns: ['*']
