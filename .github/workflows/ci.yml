@@ -30,9 +30,9 @@ jobs:
     steps:
       # Pin theo commit SHA chứ không theo tag: tag di chuyển được, SHA thì không.
       # Comment giữ tên tag cho dễ đọc; dependabot tự mở PR nâng cả hai.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Đọc .nvmrc thay vì ghi số ở đây: Vercel CŨNG đọc .nvmrc, nên CI và bản build
           # production dùng CHUNG một phiên bản Node. Ghi số ở hai nơi là mời trôi lệch.
