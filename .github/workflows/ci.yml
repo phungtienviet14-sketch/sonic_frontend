@@ -1,0 +1,57 @@
+name: ci
+
+# Repo này TRƯỚC 08/2026 không có workflow nào: lint, test và build chưa từng chạy tự
+# động lần nào. Deploy thì Vercel tự làm ngay khi push — nghĩa là mã hỏng vẫn lên
+# production trước khi có ai kịp biết. Workflow này đóng khoảng trống đó.
+#
+# ⚠️ ĐỌC KỸ: workflow này KHÔNG chặn được Vercel. Vercel deploy theo git push, độc lập
+# hoàn toàn với GitHub Actions. Nó cho biết "bản này hỏng", chứ không ngăn bản hỏng lên.
+# Muốn chặn thật thì phải bật branch protection cho `main` (repo public nên bật được) —
+# lệnh cụ thể ở docs/cicd.md. Cố ý CHƯA bật: đó là đổi cách làm việc, chủ repo tự quyết.
+
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Least privilege: chỉ cần đọc mã nguồn. Không ghi commit, không tạo release.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true   # push mới hủy lần chạy cũ cùng nhánh
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pin theo commit SHA chứ không theo tag: tag di chuyển được, SHA thì không.
+      # Comment giữ tên tag cho dễ đọc; dependabot tự mở PR nâng cả hai.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Đọc .nvmrc thay vì ghi số ở đây: Vercel CŨNG đọc .nvmrc, nên CI và bản build
+          # production dùng CHUNG một phiên bản Node. Ghi số ở hai nơi là mời trôi lệch.
+          node-version-file: .nvmrc
+          cache: npm
+
+      # `npm ci` chứ không `npm install`: cài đúng cây trong package-lock.json và fail
+      # nếu lock lệch package.json. `npm install` sẽ âm thầm sửa lock -> CI chạy trên bộ
+      # thư viện khác với máy dev, đúng thứ CI sinh ra để loại trừ.
+      - name: Cai dat (npm ci)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test (vitest)
+        run: npm run test
+
+      # Build chạy CUỐI và luôn chạy: đây là thứ Vercel sẽ làm khi deploy. Lint/test xanh
+      # mà build vỡ (import sai đường dẫn, asset thiếu) thì production vẫn gãy.
+      - name: Build (vite)
+        run: npm run build
